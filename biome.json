@@ -1,0 +1,35 @@
+{
+  "files": {
+    "includes": [
+      "**",
+      "!pnpm-lock.yaml",
+      "!dist",
+      "!node_modules",
+      "!.local",
+      "!.venv",
+      "!output"
+    ]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 100
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "none"
+    }
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  }
+}

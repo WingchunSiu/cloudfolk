@@ -1,0 +1,41 @@
+{
+  "sdk": "1.7.2.dev14",
+  "unit": "ms",
+  "trials": [
+    {
+      "warm": 705,
+      "pause": 4546,
+      "external_read": 1087,
+      "resume": 1957,
+      "replacement": 1988
+    },
+    {
+      "warm": 375,
+      "pause": 1542,
+      "external_read": 550,
+      "resume": 4614,
+      "replacement": 3202
+    },
+    {
+      "warm": 257,
+      "pause": 1154,
+      "external_read": 686,
+      "resume": 13107,
+      "replacement": 3541
+    },
+    {
+      "warm": 247,
+      "pause": 1095,
+      "external_read": 902,
+      "resume": 1464,
+      "replacement": 2210
+    },
+    {
+      "warm": 312,
+      "pause": 997,
+      "external_read": 1010,
+      "resume": 2272,
+      "replacement": 2902
+    }
+  ]
+}

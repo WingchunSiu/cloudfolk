@@ -1,0 +1,448 @@
+.pc-toggle,
+.pc-chip {
+  font-size: 13px;
+  color: #465977;
+  gap: 7px;
+  font-weight: 500;
+}
+.pc-toggle {
+  margin-left: auto;
+  flex: none;
+}
+.pc-toggle[aria-expanded="true"],
+.pc-chip {
+  background: var(--soft);
+  color: #335ea4;
+}
+header .pc-toggle + .icon {
+  margin-left: 0;
+}
+.pc-chip {
+  font-size: 12px;
+  margin: 2px 0 10px;
+  padding: 6px 9px;
+  animation: rise 0.24s var(--ease);
+}
+.pc-chip svg {
+  width: 15px;
+  height: 15px;
+}
+.pc-chip svg:last-child {
+  transition: transform 0.2s;
+}
+.pc-chip:hover svg:last-child {
+  transform: translateX(3px);
+}
+.app {
+  --drawer: clamp(392px, 34vw, 570px);
+}
+.pc-drawer {
+  width: 0;
+  flex: none;
+  overflow: hidden;
+  transition: width 0.28s var(--ease);
+}
+.pc-open .pc-drawer {
+  width: var(--drawer);
+}
+.computer {
+  height: 100%;
+  width: var(--drawer);
+  display: flex;
+  flex-direction: column;
+  background: #f5f8fd;
+  border-left: 1px solid var(--edge);
+  animation: fade 0.27s ease;
+  min-height: 0;
+}
+.pc-heading,
+.pc-status,
+.pc-label,
+.pc-tabs,
+.pc-file-tools,
+.pc-caption,
+.pc-file summary,
+.pc-step summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.pc-heading {
+  padding: 16px 16px 0 22px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  font-size: 16px;
+}
+.pc-heading > svg {
+  width: 19px;
+  color: var(--blue);
+}
+.pc-heading button:first-of-type,
+.pc-status span,
+.pc-label span,
+.examples button svg:last-child,
+.pc-caption button:first-child,
+.pc-file summary svg:last-child {
+  margin-left: auto;
+}
+.pc-heading button + button {
+  margin-left: -6px;
+}
+.pc-status {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 7px 23px 12px;
+}
+.pc-status i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #94a4be;
+}
+.pc-status i.pulse {
+  background: #16a57b;
+  box-shadow: 0 0 0 4px #15b47a18;
+  animation: pulse 1.6s ease infinite;
+}
+.pc-prompt {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 22px 12px;
+  flex: none;
+  color: #465977;
+  font-size: 13px;
+}
+.pc-tabs {
+  border-bottom: 1px solid var(--edge);
+  padding: 0 16px;
+  gap: 6px;
+}
+.pc-tabs button {
+  border-radius: 9px 9px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 9px 10px 11px;
+}
+.pc-tabs button[aria-pressed="true"] {
+  color: #255ebe;
+  box-shadow: inset 0 -2px var(--blue);
+}
+.pc-tabs span {
+  padding: 0 5px;
+  background: #dfebff;
+  border-radius: 6px;
+  font-size: 11px;
+}
+.pc-scroll,
+.examples {
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  padding: 16px 18px 30px;
+  min-height: 0;
+  animation: rise 0.24s var(--ease);
+}
+.pc-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #374764;
+  margin: 6px 2px 12px;
+}
+.pc-label span {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.pc-step,
+.pc-file,
+.pc-screen {
+  background: white;
+  border: 1px solid #dfe6ef;
+  border-radius: 13px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px #2d456606;
+  margin-bottom: 8px;
+  animation: rise 0.24s var(--ease);
+}
+.pc-step summary,
+.pc-file summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 12px;
+  font-size: 13px;
+}
+.pc-step summary:hover,
+.pc-file summary:hover {
+  background: #fbfcfe;
+}
+.computer summary::-webkit-details-marker {
+  display: none;
+}
+.computer summary > svg,
+.pc-symbol svg,
+.pc-caption svg,
+.pc-file-tools svg {
+  height: 15px;
+  width: 15px;
+  flex: none;
+  color: #73819b;
+}
+.pc-step summary > svg:last-child,
+.pc-file summary svg:last-child {
+  transition: transform 0.18s;
+}
+.computer details[open] summary > svg:last-child {
+  transform: rotate(180deg);
+}
+.pc-symbol {
+  background: #edf3ff;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  flex: none;
+}
+.pc-symbol svg {
+  color: #3564b4;
+  width: 17px;
+  height: 17px;
+}
+.pc-details {
+  flex: 1;
+  min-width: 0;
+}
+.pc-details strong {
+  font-weight: 500;
+  text-transform: capitalize;
+}
+.pc-details small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.pc-step summary > small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.pc-step summary .good {
+  color: #249168;
+}
+.pc-step summary .bad {
+  color: #c0463c;
+}
+.pc-step summary .rotating {
+  color: var(--blue);
+  animation: spin 1.5s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.pc-console,
+.pc-step pre {
+  background: #1e283b;
+  color: #e5edff;
+  padding: 15px;
+}
+.pc-console {
+  border-radius: 14px;
+  min-height: 100%;
+}
+.pc-console > div {
+  margin-bottom: 23px;
+}
+.pc-console,
+.pc-console pre,
+.pc-step pre,
+.pc-file > pre {
+  font:
+    12.5px / 1.7 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.pc-console pre {
+  color: #becce4;
+  margin-top: 6px;
+}
+.pc-cmd b {
+  color: #87e6ba;
+}
+.pc-console em {
+  color: #ffb096;
+}
+.pc-screen {
+  margin-bottom: 20px;
+}
+.pc-image,
+.pc-image img,
+.pc-zoom img {
+  display: block;
+  width: 100%;
+}
+.pc-image {
+  padding: 0;
+  position: relative;
+  border-radius: 0;
+  cursor: zoom-in;
+}
+.pc-image img {
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: #20283a;
+}
+.pc-image svg {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  color: white;
+  background: #1e2949b5;
+  border-radius: 7px;
+  padding: 6px;
+  width: 28px;
+  height: 28px;
+}
+.pc-caption {
+  padding: 5px 10px 5px 13px;
+  font-size: 11.5px;
+  color: var(--muted);
+  min-height: 33px;
+}
+.pc-caption button {
+  padding: 4px;
+}
+.pc-zoom {
+  padding: 0;
+  width: min(1000px, 96vw);
+  max-height: 94dvh;
+  position: fixed;
+  border-radius: 12px;
+}
+.pc-zoom button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: #1b263d;
+  color: white;
+}
+.pc-file summary {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.pc-file-tools {
+  padding: 0 10px 8px;
+  justify-content: flex-end;
+  font-size: 12px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--edge);
+}
+.pc-file-tools a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+  padding: 6px;
+}
+.pc-file .prose,
+.pc-file > pre {
+  padding: 15px;
+  font-size: 14px;
+}
+.pc-empty,
+.examples p {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.65;
+  margin: 12px 0 20px;
+}
+.computer > .pc-empty {
+  padding: 20px;
+}
+.examples {
+  margin: auto;
+  flex: 0 1 auto;
+  padding: 30px;
+  max-width: 435px;
+}
+.examples h2 {
+  font-size: 21px;
+  letter-spacing: -0.04em;
+  font-weight: 600;
+}
+.examples button {
+  background: white;
+  border: 1px solid var(--edge);
+  display: flex;
+  width: 100%;
+  padding: 13px;
+  margin: 8px 0;
+  gap: 10px;
+  font-size: 14px;
+}
+.examples button svg,
+.pc-illustration {
+  color: var(--blue);
+}
+.pc-illustration {
+  position: relative;
+  margin-bottom: 18px;
+}
+.pc-illustration svg:first-child {
+  width: 60px;
+  height: 60px;
+  stroke-width: 1.3;
+}
+.pc-illustration svg:last-child {
+  position: absolute;
+  left: 19px;
+  top: 13px;
+}
+@media (max-width: 1199px) and (min-width: 780px) {
+  .pc-open aside.visible {
+    margin-left: calc(-1 * var(--width));
+  }
+  .pc-open .inner {
+    width: calc(100% - 32px);
+  }
+  .pc-open .pc-toggle span {
+    display: none;
+  }
+  .pc-open .scene canvas {
+    min-height: 100px;
+  }
+}
+@media (max-width: 779px) {
+  .app {
+    --drawer: 100vw;
+  }
+  .pc-toggle {
+    margin-left: 0;
+  }
+  .pc-toggle span {
+    display: none;
+  }
+  .pc-drawer {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+  }
+  .pc-heading {
+    padding-top: calc(12px + env(safe-area-inset-top));
+  }
+  .pc-scroll {
+    padding: 13px 12px 28px;
+  }
+  .pc-step summary {
+    gap: 6px;
+  }
+}
