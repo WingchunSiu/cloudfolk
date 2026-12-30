@@ -5,14 +5,16 @@ from pathlib import Path
 
 import modal
 
-from activity import live_updates
-from computer import IMAGE, AgentError, create, run
-from gateway import build
-from sources import fetch, SourceError
-from google_link import open_grant
-from personal import PersonalTools
-from watches import check
-from ledger import TURN_TIMEOUT, transact
+from cloudfolk import harness
+from cloudfolk.activity import live_updates
+from cloudfolk.computer import IMAGE, SANDBOX, AgentError, create, run_custom
+from cloudfolk.gateway import build
+from cloudfolk.google_link import open_grant
+from cloudfolk.ledger import TURN_TIMEOUT, transact
+from cloudfolk.personal import PersonalTools
+from cloudfolk.sources import SourceError, fetch
+from cloudfolk.watches import check
+from cloudfolk.workspace_files import operate, session
 
 NAME = os.environ.get("CLOUDFOLK_APP", "cloudfolk")
 MODEL = os.environ.get("CLOUDFOLK_MODEL", "openai/gpt-4.1-mini")
@@ -40,23 +42,38 @@ settings = {
     )
 }
 disk = modal.Volume.from_name(NAME + "-control", create_if_missing=True, version=2)
-code = (
-    modal.Image.debian_slim(python_version="3.11")
-    .pip_install(
-        "fastapi==0.135.1", "httpx==0.28.1", "tzdata==2025.2", "cryptography==46.0.7"
+home = modal.Volume.from_name(NAME + "-home", create_if_missing=True, version=2)
+
+
+def runtime(base):
+    return (
+        base.pip_install(
+            "fastapi==0.135.1",
+            "httpx==0.28.1",
+            "tzdata==2025.2",
+            "cryptography==46.0.7",
+        )
+        .env(settings)
+        .add_local_python_source("cloudfolk")
+        .add_local_file(
+            Path(__file__).parent / "cloudfolk/pi_tools.ts",
+            "/root/cloudfolk/pi_tools.ts",
+        )
+        .add_local_dir(SANDBOX, "/root/sandbox", ignore=["**/__pycache__/**"])
     )
-    .env(settings)
-    .add_local_dir(Path(__file__).parent / "guest", "/root/guest")
-    .add_local_python_source(
-        "ledger",
-        "gateway",
-        "computer",
-        "activity",
-        "watches",
-        "notes",
-        "sources",
-        "google_link",
-        "personal",
+
+
+code = runtime(modal.Image.debian_slim(python_version="3.11"))
+worker_image = (
+    code
+    if CUSTOM
+    else runtime(
+        modal.Image.from_registry("node:24-bookworm-slim", add_python="3.11")
+        .apt_install("git", "ca-certificates")
+        .run_commands(
+            "npm install -g @earendil-works/pi-coding-agent@1.1.0",
+            "pi --offline --version",
+        )
     )
 )
 guest = modal.Image.from_registry(CUSTOM) if CUSTOM else IMAGE
@@ -65,12 +82,32 @@ guest = modal.Image.from_registry(CUSTOM) if CUSTOM else IMAGE
 @app.function(
     image=code,
     secrets=GOOGLE_SECRETS,
-    volumes={"/journal": disk},
+    volumes={"/journal": disk, "/mnt/agent-home": home},
     max_containers=1,
     scaledown_window=5,
 )
 def control(action: str, body: dict):
     disk.reload()
+    if action in ("session_load", "session_save"):
+        return session(
+            Path("/journal"),
+            Path("/mnt/agent-home"),
+            action,
+            body,
+            home.reload,
+            disk.commit,
+        )
+    if action.startswith("files_") or action == "agent_save":
+        return operate(
+            Path("/journal"),
+            "files_save" if action == "agent_save" else action,
+            body,
+            Path("/mnt/agent-home"),
+            writer=body["id"] if action == "agent_save" else None,
+            pause=lambda key: modal.Sandbox.from_id(key)._experimental_pause(wait=True),
+            reload=home.reload,
+            commit=home.commit,
+        )
     return transact(Path("/journal"), action, body, commit=disk.commit)
 
 
@@ -83,20 +120,21 @@ def get_box(previous):
         return create(
             app,
             "personal",
-            modal.Volume.from_name(NAME + "-home", create_if_missing=True, version=2),
+            home,
             guest,
         )
 
 
 @app.function(
-    image=code,
+    image=worker_image,
+    secrets=[] if CUSTOM else [modal.Secret.from_name(MODEL_SECRET)],
     max_containers=1,
     timeout=TURN_TIMEOUT + 300,
     scaledown_window=5,
     retries=0,
 )
 def worker():
-    job = control.remote("claim", {})
+    job = control.remote("claim", {"native": not CUSTOM})
     if not job:
         return
     key = {"id": job["id"]}
@@ -106,9 +144,17 @@ def worker():
             modal.Sandbox.from_id(job["box"]).terminate(wait=True)
             control.remote("bind", {**key, "box": None})
             job["box"] = None
-        box = get_box(job["box"])
-        control.remote("bind", {**key, "box": box.object_id})
+        box = None
+
+        def machine():
+            nonlocal box
+            if box is None:
+                box = get_box(job["box"])
+                control.remote("bind", {**key, "box": box.object_id})
+            return box
+
         if rebuild:
+            box = machine()
             if box.exec("test", "-d", "/home/agent", timeout=60).wait():
                 raise RuntimeError("Home is missing")
             control.remote(
@@ -130,20 +176,28 @@ def worker():
                 "Google is now connected. Continue only the previously blocked Google request. Do not repeat completed actions. Original request: "
                 + prompt
             )
-        with live_updates(publish) as stream:
-            answer = run(
-                box,
+        if CUSTOM:
+            answer = run_custom(
+                machine(),
                 job["thread"],
                 prompt,
-                MODEL,
                 modal.Secret.from_name(MODEL_SECRET),
                 TURN_TIMEOUT,
-                custom=bool(CUSTOM),
-                personal=personal if not CUSTOM else None,
-                base_url=BASE_URL,
-                publish=stream,
-                memory=job.get("memory"),
+                job.get("memory"),
             )
+        else:
+            with live_updates(publish) as stream:
+                answer = harness.run(
+                    control.remote,
+                    job["id"],
+                    prompt,
+                    MODEL,
+                    BASE_URL,
+                    machine,
+                    personal,
+                    stream,
+                    job.get("memory"),
+                )
     except Exception as exc:
         reason = str(exc) if isinstance(exc, AgentError) else type(exc).__name__
         control.remote(
@@ -215,7 +269,7 @@ def sweep():
 
 
 @app.function(
-    image=code.add_local_dir("dist", "/web"),
+    image=code.add_local_dir("web/dist", "/web"),
     secrets=[modal.Secret.from_name(NAME + "-access")],
 )
 @modal.concurrent(max_inputs=20)

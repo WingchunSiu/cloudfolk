@@ -3,10 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build",
-    "check": "tsc --noEmit && biome check src tests",
-    "demo": ".venv/bin/python -m uvicorn demo:app --host 127.0.0.1 --port 8186",
-    "test": "node --import tsx --test tests/*.test.tsx"
+    "build": "tsc -p web && vite build web",
+    "check": "tsc -p web && biome check web/src web/tests",
+    "demo": ".venv/bin/python -m uvicorn cloudfolk.demo:app --host 127.0.0.1 --port 8186",
+    "test": "tsx --tsconfig web/tsconfig.json --test web/tests/*.test.tsx"
   },
   "dependencies": {
     "@fontsource/geist-sans": "5.3.0",
