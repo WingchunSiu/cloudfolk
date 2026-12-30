@@ -175,6 +175,8 @@ def apply(state, action, body, now):
         if not job:
             return None
         job.update(status="running", started=now)
+        if body.get("native"):
+            job.setdefault("sandboxUsed", False)
         return dict(job, box=state["box"])
     if not active or active["id"] != body["id"]:
         raise Conflict("This turn is no longer current.")
@@ -185,6 +187,8 @@ def apply(state, action, body, now):
         raise Conflict("Review the interrupted turn first.")
     if action == "bind":
         state["box"] = body["box"]
+        if body["box"]:
+            active["sandboxUsed"] = True
     elif action == "progress":
         trace = body["trace"]
         active.update(

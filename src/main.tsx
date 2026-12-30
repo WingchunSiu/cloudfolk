@@ -106,8 +106,10 @@ function App() {
   const [computer, openComputer] = useState(
     () => new URLSearchParams(location.search).get("computer") === "1",
   );
+  const [computerTab, selectComputerTab] = useState("Activity");
   const [selected, pin] = useState<string>();
   function watch(id?: string) {
+    if (id) selectComputerTab("Activity");
     pin(id);
     openComputer(true);
     if (matchMedia("(max-width: 1199px)").matches) toggle(false);
@@ -523,20 +525,10 @@ function App() {
             <CalendarClock />
             Schedules{scheduled > 0 && <small>{scheduled}</small>}
           </button>
-          {!state.demo && (
-            <button
-              onClick={() => {
-                if (state.agent === "Pi") watch();
-                else {
-                  jobId.current = uuid();
-                  show("computer");
-                }
-              }}
-            >
-              <Cloud />
-              Computer
-            </button>
-          )}
+          <button onClick={() => watch()}>
+            <Cloud />
+            Computer
+          </button>
         </nav>
         <div className="recent">
           <label>Recent</label>
@@ -589,19 +581,17 @@ function App() {
             <span>{currentTitle}</span>
             <Info />
           </button>
-          {!state.demo && state.agent === "Pi" && (
-            <button
-              className="pc-toggle"
-              title="Agent Computer"
-              aria-label="Agent Computer"
-              aria-expanded={computer}
-              onClick={() => (computer ? closeComputer() : watch())}
-            >
-              <Monitor />
-              <span>Computer</span>
-              {pending.has(thread) && <i className="pending-dot" />}
-            </button>
-          )}
+          <button
+            className="pc-toggle"
+            title="Agent Computer"
+            aria-label="Agent Computer"
+            aria-expanded={computer}
+            onClick={() => (computer ? closeComputer() : watch())}
+          >
+            <Monitor />
+            <span>Computer</span>
+            {pending.has(thread) && <i className="pending-dot" />}
+          </button>
           <button
             className="icon"
             title="Start a new chat"
@@ -749,20 +739,22 @@ function App() {
         </section>
       </main>
       <div className="pc-drawer" inert={!computer}>
-        {computer && (
-          <Computer
-            job={computerJob}
-            request={request}
-            close={closeComputer}
-            draft={draftExample}
-            demo={state.demo}
-            custom={state.agent !== "Pi"}
-            settings={() => {
-              jobId.current = uuid();
-              show("computer");
-            }}
-          />
-        )}
+        <Computer
+          visible={computer}
+          writing={all.some((j) => j.status === "running" || j.status === "inspect")}
+          tab={state.demo || state.agent !== "Pi" ? "Files" : computerTab}
+          select={selectComputerTab}
+          job={computerJob}
+          request={request}
+          close={closeComputer}
+          draft={draftExample}
+          demo={state.demo}
+          custom={state.agent !== "Pi"}
+          settings={() => {
+            jobId.current = uuid();
+            show("computer");
+          }}
+        />
       </div>
       <dialog
         ref={dialog}
@@ -866,8 +858,10 @@ function App() {
           <>
             <p>
               {state.hasHome
-                ? "A rebuild permanently removes system packages, processes and files outside /home/agent. Chats and synced files inside /home/agent stay on their own volume."
-                : "Create the computer now or let Cloudfolk set it up with your first message."}
+                ? "Rebuilding discards system changes, processes and files outside /home/agent. Chats and synced files are preserved."
+                : state.agent === "Pi"
+                  ? "Chat and file editing work without a Sandbox. The first shell command starts one automatically."
+                  : "Create the computer now or let Cloudfolk set it up with your first message."}
             </p>
             {(running || blocked) && <p>Finish or review pending work first.</p>}
             <button

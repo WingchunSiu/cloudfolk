@@ -19,10 +19,13 @@ import {
   Terminal,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { active, type Job } from "./chat";
 import { CopyButton, RichText } from "./RichText";
+import type { useWorkspace } from "./workspace";
 import "./computer.css";
+
+const WorkspaceFiles = lazy(() => import("./WorkspaceFiles"));
 
 type Step = {
   id: number;
@@ -45,7 +48,11 @@ type Props = {
   close: () => void;
   settings: () => void;
   draft: (text: string) => void;
-  request: (path: string) => Promise<Trace>;
+  request: ReturnType<typeof useWorkspace>["request"];
+  visible: boolean;
+  writing: boolean;
+  tab: string;
+  select: (tab: string) => void;
   demo: boolean;
   custom: boolean;
 };
@@ -53,60 +60,101 @@ export const examples = [
   {
     icon: Globe,
     title: "Research a topic",
-    body: "Use web-search --source hn 'SQLite' to find 3 Hacker News stories. Write a short Markdown brief with the exact source links to sqlite.md using write, then run show-file sqlite.md. Identify the sources as search results.",
+    body: "Use web-search --source hn 'SQLite' to find 3 Hacker News stories. Write a short Markdown brief with the exact source links to sqlite.md using workspace_write, then run show-file sqlite.md. Identify the sources as search results.",
   },
   {
     icon: ChartColumn,
     title: "Plot a weather forecast",
-    body: "Fetch the next 7 days of daily high and low temperatures for San Francisco from the Open-Meteo forecast API using Python urllib. Use the write tool to save forecast.csv. Use Python PIL to draw a polished labeled chart in forecast.png (840 × 450 pixels). Run show-file forecast.png. Cite the API and include the actual dates. If unavailable, report the error without making up data.",
+    body: "Fetch the next 7 days of daily high and low temperatures for San Francisco from the Open-Meteo forecast API using Python urllib. Use workspace_write to save forecast.csv. Use Python PIL to draw a polished labeled chart in forecast.png (840 × 450 pixels). Run show-file forecast.png. Cite the API and include the actual dates. If unavailable, report the error without making up data.",
   },
   {
     icon: NotebookPen,
     title: "Build a reading list",
-    body: "Run web-search --source github 'personal agent' to find 5 open source projects. Use write to save their names, stars and links in reading-list.md. Then open it with show-file reading-list.md. Summarize what you found.",
+    body: "Run web-search --source github 'personal agent' to find 5 open source projects. Use workspace_write to save their names, stars and links in reading-list.md. Then open it with show-file reading-list.md. Summarize what you found.",
   },
 ];
 
 export function Computer(props: Props) {
-  const { job, close, settings, demo, custom } = props;
+  const { job, close, settings, demo, custom, tab, select, visible } = props;
   const live = job && active(job);
+  const filesVisible = visible && tab === "Files";
+  const [filesOpened, setFilesOpened] = useState(false);
+  useEffect(() => {
+    if (filesVisible) setFilesOpened(true);
+  }, [filesVisible]);
   return (
     <div className="computer" role="region" aria-label="Agent Computer">
       <div className="pc-heading">
         <Monitor />
         Agent Computer
-        <button className="icon" title="Computer settings" onClick={settings}>
-          <Settings2 />
-        </button>
+        {!demo && (
+          <button className="icon" title="Computer settings" onClick={settings}>
+            <Settings2 />
+          </button>
+        )}
         <button className="icon" title="Close computer" onClick={close}>
           <X />
         </button>
       </div>
       <div className="pc-status">
         <i className={live ? "pulse" : ""} />
-        {demo
-          ? "Offline preview"
-          : custom
-            ? "Custom agent"
-            : live
-              ? job.status === "running"
-                ? "Running"
-                : "Pending"
-              : job?.status === "inspect"
-                ? "Interrupted"
-                : job
-                  ? "Recorded session"
-                  : "Ready for a task"}
-        <span>{demo ? "Local" : "Modal · Linux"}</span>
-      </div>
-      {demo || custom ? (
-        <p className="pc-empty">
+        {tab === "Files"
+          ? demo
+            ? "Local workspace"
+            : props.writing
+              ? "Workspace in use"
+              : "Shared workspace"
+          : demo
+            ? "Offline preview"
+            : custom
+              ? "Custom agent"
+              : live
+                ? job.status === "running"
+                  ? "Running"
+                  : "Pending"
+                : job?.status === "inspect"
+                  ? "Interrupted"
+                  : job
+                    ? "Recorded session"
+                    : "Ready for a task"}
+        <span>
           {demo
-            ? "The local demo has no cloud computer."
-            : "Tool events are available with the built-in Pi agent."}
-        </p>
-      ) : job ? (
-        <Session key={job.id} job={job} request={props.request} />
+            ? "Local"
+            : tab === "Files"
+              ? "Modal Volume"
+              : custom || job?.operation
+                ? "Sandbox"
+                : job?.sandboxUsed === undefined
+                  ? "Modal"
+                  : job.sandboxUsed
+                    ? "Function + Sandbox"
+                    : "Function only"}
+        </span>
+      </div>
+      {tab !== "Files" && job && (
+        <div className="pc-prompt" title={job.prompt}>
+          {job.prompt}
+        </div>
+      )}
+      <div className="pc-tabs">
+        {(demo || custom ? ["Files"] : ["Activity", "Terminal", "Files"]).map((name) => (
+          <button key={name} aria-pressed={tab === name} onClick={() => select(name)}>
+            {name}
+          </button>
+        ))}
+      </div>
+      {(filesOpened || filesVisible) && (
+        <Suspense fallback={<div className="pc-scroll">Loading files…</div>}>
+          <WorkspaceFiles
+            visible={filesVisible}
+            busy={props.writing}
+            demo={demo}
+            request={props.request}
+          />
+        </Suspense>
+      )}
+      {!visible || tab === "Files" ? null : job ? (
+        <Session key={job.id} job={job} request={props.request} tab={tab} />
       ) : (
         <div className="examples">
           <div className="pc-illustration">
@@ -115,8 +163,8 @@ export function Computer(props: Props) {
           </div>
           <h2>Watch your agent work</h2>
           <p>
-            Choose a task to draft a message. Once you send it, follow the tools, screen and files
-            here.
+            Follow tool calls here. Shell commands start the Sandbox and can open files on its
+            display.
           </p>
           {examples.map(({ icon: Icon, title, body }) => (
             <button key={title} onClick={() => props.draft(body)}>
@@ -131,8 +179,7 @@ export function Computer(props: Props) {
   );
 }
 
-function Session({ job, request }: { job: Job; request: Props["request"] }) {
-  const [tab, select] = useState("Activity");
+function Session({ job, request, tab }: { job: Job; request: Props["request"]; tab: string }) {
   const [trace, show] = useState<Trace>();
   const [failure, fail] = useState(false);
   const [retry, again] = useState(0);
@@ -162,6 +209,9 @@ function Session({ job, request }: { job: Job; request: Props["request"] }) {
   const shell = items.filter((s) => s.tool === "bash");
   const files = trace?.files || [];
   const follow = useRef(true);
+  useEffect(() => {
+    follow.current = true;
+  }, [tab]);
   const scroll = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (tab === "Terminal" && scroll.current && follow.current)
@@ -169,24 +219,6 @@ function Session({ job, request }: { job: Job; request: Props["request"] }) {
   }, [tab, trace]);
   return (
     <>
-      <div className="pc-prompt" title={job.prompt}>
-        {job.prompt}
-      </div>
-      <div className="pc-tabs">
-        {["Activity", "Terminal", "Files"].map((name) => (
-          <button
-            key={name}
-            aria-pressed={tab === name}
-            onClick={() => {
-              follow.current = true;
-              select(name);
-            }}
-          >
-            {name}
-            {name === "Files" && files.length > 0 && <span>{files.length}</span>}
-          </button>
-        ))}
-      </div>
       {failure && (
         <button className="error" onClick={() => again((n) => n + 1)}>
           Activity unavailable · Retry
@@ -226,36 +258,30 @@ function Session({ job, request }: { job: Job; request: Props["request"] }) {
             {trace && trace.count > items.length && (
               <p className="pc-empty">Showing the last {items.length} actions.</p>
             )}
+            {files.length > 0 && (
+              <details className="pc-history-files">
+                <summary>File previews from this turn ({files.length})</summary>
+                {files.map((f) => (
+                  <File key={f.path} file={f} />
+                ))}
+              </details>
+            )}
           </>
-        ) : tab === "Terminal" ? (
-          shell.length ? (
-            <div className="pc-console">
-              {shell.map((s) => (
-                <div key={s.id}>
-                  <div className="pc-cmd">
-                    <b>$ </b>
-                    {s.detail}
-                  </div>
-                  <pre>{s.output || (live && s.status === "running" ? "Running…" : "")}</pre>
-                  {s.status === "error" && <em>Command failed</em>}
+        ) : shell.length ? (
+          <div className="pc-console">
+            {shell.map((s) => (
+              <div key={s.id}>
+                <div className="pc-cmd">
+                  <b>$ </b>
+                  {s.detail}
                 </div>
-              ))}
-            </div>
-          ) : (
-            <p className="pc-empty">No shell commands yet.</p>
-          )
-        ) : files.length ? (
-          <>
-            <p className="pc-label">Workspace previews</p>
-            {files.map((f) => (
-              <File key={f.path} file={f} />
+                <pre>{s.output || (live && s.status === "running" ? "Running…" : "")}</pre>
+                {s.status === "error" && <em>Command failed</em>}
+              </div>
             ))}
-          </>
+          </div>
         ) : (
-          <p className="pc-empty">
-            New or updated Markdown, text, CSV and small PNG files in the workspace root appear
-            here.
-          </p>
+          <p className="pc-empty">No shell commands yet.</p>
         )}
       </div>
     </>

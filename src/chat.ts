@@ -18,6 +18,7 @@ export type Job = {
   fileCount?: number;
   revision?: number;
   hasScreen?: boolean;
+  sandboxUsed?: boolean;
 };
 export type Rule = {
   id: string;

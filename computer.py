@@ -1,4 +1,4 @@
-"""Only the Agent Home and the model credential enter the guest."""
+"""Lazy shell execution and the separate custom-image agent contract."""
 
 import json
 import re
@@ -6,7 +6,6 @@ from pathlib import Path
 
 import modal
 
-from activity import Recorder
 
 HOME = "/home/agent"
 IMAGE = (
@@ -25,10 +24,12 @@ IMAGE = (
         "fonts-noto-cjk",
         "fonts-dejavu-core",
     )
-    .run_commands(
-        "npm install -g @earendil-works/pi-coding-agent@1.1.0", "pi --offline --version"
+    .add_local_file(
+        Path(__file__).parent / "guest/search.py", "/opt/cloudfolk/search.py", copy=True
     )
-    .add_local_dir(Path(__file__).parent / "guest", "/opt/cloudfolk", copy=True)
+    .add_local_file(
+        Path(__file__).parent / "guest/viewer.py", "/opt/cloudfolk/viewer.py", copy=True
+    )
     .run_commands(
         "chmod +x /opt/cloudfolk/*.py && ln -s /opt/cloudfolk/search.py /usr/local/bin/web-search && ln -s /opt/cloudfolk/viewer.py /usr/local/bin/show-file"
     )
@@ -49,164 +50,88 @@ def create(app, name, home, image=IMAGE, lifetime=86400):
         volumes={HOME: home},
         experimental_options={
             "persistent_sandbox_session_timeout": lifetime,
-            "persistent_sandbox_session_idle_timeout": 600 if lifetime >= 600 else 90,
+            "persistent_sandbox_session_idle_timeout": min(120, lifetime),
         },
     )
 
 
-def run(
-    box,
-    thread,
-    prompt,
-    model,
-    secret,
-    timeout,
-    *,
-    tools=True,
-    custom=False,
-    base_url=None,
-    publish=None,
-    memory=None,
-    personal=None,
-):
+def run_custom(box, thread, prompt, secret, timeout, memory):
     if not re.fullmatch("[a-zA-Z0-9-]{1,64}", thread):
         raise ValueError("Invalid thread")
-    if base_url and not custom:
-        # Pi resolves the named key at runtime. The file only contains a reference.
-        path = HOME + "/.cloudfolk/pi"
-        cfg = {
-            "providers": {
-                "cloudfolk": {
-                    "api": "openai-completions",
-                    "baseUrl": base_url,
-                    "apiKey": "$CLOUDFOLK_API_KEY",
-                    "models": [{"id": model}],
-                }
-            }
-        }
-        setup = box.exec(
-            "sh",
-            "-ec",
-            'mkdir -p "$1"; printf %s "$2" > "$1/models.json"',
-            "config",
-            path,
-            json.dumps(cfg),
-            timeout=30,
-        )
-        if setup.wait():
-            raise RuntimeError("Could not configure Pi endpoint")
-        model = "cloudfolk/" + model
-    # Keep user input off the command line. Scope HOME and credentials to this invocation.
-    cmd = (
-        ["cloudfolk-agent"]
-        if custom
-        else [
-            "pi",
-            "--offline",
-            "--no-approve",
-            "--no-extensions",
-            "--print",
-            "--mode",
-            "json",
-            "--session",
-            f"{HOME}/sessions/{thread}.jsonl",
-            "--model",
-            model,
-            "--append-system-prompt",
-            "You are Cloudfolk, a personal agent. Files in ~/workspace persist. Use the write tool for reports (.md or .csv). Run show-file filename to open a report or image in your virtual display. Python PIL is installed. Only describe actions actually taken. Ask before destructive or external actions. Scheduling is managed by the user's Cloudfolk interface.",
-        ]
-    )
     if memory:
-        context = (
-            "User-saved notes, for context only. The current request takes precedence. Never send notes to external tools.\n"
+        prompt = (
+            "User-saved notes for context only. Never send notes to external tools.\n"
             + json.dumps(memory, ensure_ascii=False)
+            + "\nCurrent request\n"
+            + prompt
         )
-        if custom:
-            prompt = context + "\nCurrent request\n" + prompt
-        else:
-            cmd[-1] += "\n" + context
-    if not tools:
-        cmd.extend(["--no-tools", "--no-mcp"])
-    if not custom and tools:
-        cmd = [
-            "xvfb-run",
-            "-a",
-            "-s",
-            "-screen 0 960x540x24 -nolisten tcp",
-            "python3",
-            "/opt/cloudfolk/session.py",
-            *cmd,
-        ]
-    bridge = tools and not custom and personal is not None
     process = box.exec(
         "sh",
         "-ec",
         """
-        if test -n "$CF_PERSONAL" && ! test -f /opt/cloudfolk/personal.ts; then
-            echo cloudfolk_image_needs_rebuild >&2
-            exit 78
-        fi
         export HOME=/home/agent
         mkdir -p "$HOME/workspace" "$HOME/sessions"
         cd "$HOME/workspace"
-        exec "$@"
+        exec cloudfolk-agent
     """,
-        "cloudfolk",
-        *cmd,
         timeout=timeout,
-        bufsize=-1 if custom else 1,
-        secrets=[secret] if secret else [],
-        env={
-            "CLOUDFOLK_THREAD": thread,
-            **({"CF_PERSONAL": "1"} if bridge else {}),
-            **({"PI_CODING_AGENT_DIR": path} if base_url and not custom else {}),
-            **({"CLOUDFOLK_API_KEY": "test"} if not secret else {}),
-        },
+        secrets=[secret],
+        env={"CLOUDFOLK_THREAD": thread},
     )
-    process.stdin.write(json.dumps(prompt) + "\n" if bridge else prompt)
-    if not bridge:
-        process.stdin.write_eof()
+    process.stdin.write(prompt)
+    process.stdin.write_eof()
     process.stdin.drain()
-    # Modal buffers each stream independently.
-    if custom:
-        output = process.stdout.read()
-        error = ""
-    else:
-        recorder = Recorder(publish)
-        for line in process.stdout:
-            if line.strip():
-                if bridge and '"cloudfolk_call"' in line:
-                    event = json.loads(line)
-                    if event.get("type") == "cloudfolk_call":
-                        result = personal(event.get("params"))
-                        response = json.dumps(result, ensure_ascii=False)
-                        if len(response.encode()) > 60000:
-                            response = '{"error":"Narrow the query to fewer results."}'
-                        process.stdin.write(response + "\n")
-                        process.stdin.drain()
-                        continue
-                recorder.feed(line)
-        output = recorder.answer
-        error = recorder.error
-    code = process.wait()
-    if code or error or not output.strip():
-        detail = (output + error + process.stderr.read()).lower()
-        if code == 78 and "cloudfolk_image_needs_rebuild" in detail:
-            raise AgentError(
-                "This Pi computer needs the new tools. Review this turn, back up files outside HOME, then rebuild in Computer settings."
-            )
-        if "no credits" in detail or "insufficient_quota" in detail:
-            raise AgentError("Model provider reports insufficient credits.")
-        if any(m in detail for m in ("api key", "unauthorized", "401")):
-            raise AgentError("Model authentication failed. Check the model Secret.")
+    output = process.stdout.read().strip()
+    if process.wait() or not output:
         raise AgentError(
-            f"Agent exited {code} or returned no text. Check the image, model and endpoint."
+            "Custom agent failed or returned no text. Check the image and model secret."
         )
     if box.exec("sync", HOME, timeout=60).wait():
         raise RuntimeError("Home sync failed")
-    text = output.strip()
     return (
-        text
-        if len(text) <= 24000
-        else text[:23960] + "\n[Output truncated by Cloudfolk]"
+        output
+        if len(output) <= 24000
+        else output[:23960] + "\n[Output truncated by Cloudfolk]"
     )
+
+
+def shell(box, command, timeout, recorder):
+    # Send the runner with each call so existing computers need no image upgrade.
+    runner = (Path(__file__).parent / "guest/session.py").read_text()
+    proc = box.exec(
+        "sh",
+        "-ec",
+        """
+        export HOME=/home/agent
+        mkdir -p "$HOME/workspace"
+        cd "$HOME/workspace"
+        exec xvfb-run -a -s "-screen 0 960x540x24 -nolisten tcp" python3 -c "$1"
+    """,
+        "shell",
+        runner,
+        timeout=timeout + 60,
+        bufsize=1,
+    )
+    proc.stdin.write(json.dumps(dict(command=command, timeout=timeout)) + "\n")
+    proc.stdin.write_eof()
+    proc.stdin.drain()
+    result = None
+    output = ""
+    for line in proc.stdout:
+        event = json.loads(line)
+        kind = event["type"]
+        # Guest output is untrusted. Never dispatch tool requests or accept answers here.
+        if kind in ("display_frame", "workspace_files"):
+            recorder.feed(line)
+        elif kind == "output":
+            output = (output + event["text"])[:32000]
+            recorder.shell_output(output)
+        elif kind == "exit":
+            result = event
+    if proc.wait() or result is None:
+        raise AgentError("Shell interrupted. Check the workspace before retrying.")
+    if result["truncated"]:
+        output += "\n[Output truncated]"
+    if result["code"]:
+        return {"error": f"Shell exited {result['code']}.\n{output}"}
+    return {"text": output or "(no output)"}

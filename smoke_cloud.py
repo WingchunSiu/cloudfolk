@@ -1,9 +1,10 @@
 """Transient, token-protected Modal app. No real model credentials or production data."""
 
+import base64
 import os
 import secrets
 import time
-from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
@@ -11,7 +12,53 @@ import modal
 from cryptography.fernet import Fernet
 
 
-def smoke():
+def check_files(client, box):
+    from smoke_state import require_paused, shell
+
+    file = {"path": "travel/return.txt"}
+
+    def save(text, revision):
+        return client.post(
+            "/api/files/save",
+            json={
+                **file,
+                "data": base64.b64encode(text.encode()).decode(),
+                "revision": revision,
+            },
+        )
+
+    with patch.dict(os.environ, MODAL_SANDBOX_EXPLICIT_RESUME="1"):
+        box._experimental_pause(wait=True)
+        require_paused(box)
+        one = save("Saturday", None).raise_for_status().json()
+        files = (
+            client.post("/api/files/list", json={"path": "travel"})
+            .raise_for_status()
+            .json()
+        )
+        assert files["entries"][0]["name"] == "return.txt"
+        read = client.post("/api/files/read", json=file).raise_for_status().json()
+        assert read["revision"] == one["revision"]
+        assert base64.b64decode(read["data"]) == b"Saturday"
+        two = save("Sunday", one["revision"]).raise_for_status().json()
+        assert save("stale", one["revision"]).status_code == 409
+        require_paused(box)
+        print("Paused create/list/read/update and stale-write rejection passed.")
+        box._experimental_resume()
+        path = "/home/agent/workspace/travel/return.txt"
+        assert shell(box, "cat " + path) == "Sunday"
+        shell(box, f"echo Monday > {path}; sync /home/agent")
+        assert save("stale", two["revision"]).status_code == 409
+        require_paused(box)
+        read = client.post("/api/files/read", json=file).raise_for_status().json()
+        assert base64.b64decode(read["data"]) == b"Monday\n"
+        print("Warm Sandbox changes retained on save conflict.")
+        box._experimental_resume()
+
+
+def smoke(model_url, model_token):
+    from smoke_state import require_paused
+
     marker = uuid4().hex[:12]
     name = "cf-web-" + uuid4().hex[:12]
     token = secrets.token_urlsafe(36)
@@ -22,7 +69,7 @@ def smoke():
         CLOUDFOLK_GOOGLE_OAUTH_SECRET=name + "-oauth",
         CLOUDFOLK_MODEL="fixture",
         CLOUDFOLK_MODEL_SECRET=name + "-model",
-        CLOUDFOLK_BASE_URL="http://127.0.0.1:18877/v1",
+        CLOUDFOLK_BASE_URL=model_url + "/v1",
     )
     import deploy
 
@@ -38,7 +85,7 @@ def smoke():
                 "GOOGLE_CLIENT_SECRET": "not-a-real-client",
             },
         )
-        modal.Secret.objects.create(name + "-model", {"CLOUDFOLK_API_KEY": "fixture"})
+        modal.Secret.objects.create(name + "-model", {"CLOUDFOLK_API_KEY": model_token})
         with deploy.app.run() as app:
             try:
                 print("Control", deploy.control.remote("view", {}))
@@ -102,47 +149,72 @@ def smoke():
                         assert len(boxes) == 1
                         return boxes[0]
 
-                    box = fresh()
-                    box.exec(
-                        "python3", "-c", Path("fixture.py").read_text(), timeout=240
-                    )
-                    data = dict(
-                        id=str(uuid4()),
-                        thread=str(uuid4()),
-                        prompt=f"Remember the code {marker}",
-                    )
-                    for _ in range(2):
-                        client.post("/api/messages", json=data).raise_for_status()
-                    for _ in range(45):
-                        jobs = (
-                            client.get("/api/state").raise_for_status().json()["jobs"]
+                    thread = str(uuid4())
+
+                    def send(prompt, expected, duplicate=False):
+                        data = dict(id=str(uuid4()), thread=thread, prompt=prompt)
+                        for _ in range(2 if duplicate else 1):
+                            client.post("/api/messages", json=data).raise_for_status()
+                        for _ in range(90):
+                            jobs = (
+                                client.get("/api/state")
+                                .raise_for_status()
+                                .json()["jobs"]
+                            )
+                            matches = [j for j in jobs if j["id"] == data["id"]]
+                            assert len(matches) == 1
+                            task = matches[0]
+                            if task["status"] in ("done", "inspect"):
+                                break
+                            time.sleep(2)
+                        trace = (
+                            client.get("/api/activity/" + data["id"])
+                            .raise_for_status()
+                            .json()
                         )
-                        assert len(jobs) == 2
-                        if jobs[-1]["status"] in ("done", "inspect"):
-                            break
-                        time.sleep(2)
-                    print(jobs[-1])
-                    assert jobs[-1].get("answer") == "OK"
-                    print(
-                        "Authenticated Modal web → journal → worker → Pi fixture passed."
+                        print(
+                            prompt,
+                            task.get("answer"),
+                            task.get("error"),
+                            [(a["tool"], a["status"]) for a in trace["actions"]],
+                        )
+                        assert task.get("answer") == expected, task
+                        assert task["sandboxUsed"] == any(
+                            a["tool"] == "bash" for a in trace["actions"]
+                        )
+                        assert all(a["status"] == "done" for a in trace["actions"])
+                        return trace
+
+                    send(f"Remember the code {marker}", "OK", duplicate=True)
+                    trace = send("Workspace roundtrip", "second")
+                    assert (
+                        trace["count"] == 4 and trace["files"][0]["content"] == "second"
                     )
+                    send("List watches", '{"watches":[]}')
+                    assert not list(modal.Sandbox.list(app_id=app.app_id))
+                    print("Chat, workspace and personal tools created no Sandbox.")
+                    trace = send("Shell roundtrip", "third")
+                    assert trace["frame"]
+                    boxes = list(modal.Sandbox.list(app_id=app.app_id))
+                    assert len(boxes) == 1
+                    box = boxes[0]
+                    with patch.dict(os.environ, MODAL_SANDBOX_EXPLICIT_RESUME="1"):
+                        box._experimental_pause(wait=True)
+                        send("Paused edit", "fourth")
+                        send("Recall the code", marker)
+                        require_paused(box)
+                        print("Edits and recall left the Sandbox paused.")
+                    send("Resume shell", "fourth")
+                    check_files(client, box)
                     replacement = fresh()
                     assert replacement.object_id != box.object_id
-                    assert (
-                        replacement.exec(
-                            "test",
-                            "-s",
-                            "/home/agent/sessions/" + data["thread"] + ".jsonl",
-                        ).wait()
-                        == 0
-                    )
-                    print("Web rebuild retained session file")
-                    replacement.exec(
-                        "python3", "-c", Path("fixture.py").read_text(), timeout=120
+                    send("Resume shell", "fourth")
+                    count = len(
+                        client.get("/api/state").raise_for_status().json()["jobs"]
                     )
                     rule = dict(
                         id=str(uuid4()),
-                        thread=data["thread"],
+                        thread=thread,
                         at=int(time.time()),
                         prompt="Recall the code",
                     )
@@ -153,10 +225,15 @@ def smoke():
                         jobs = (
                             client.get("/api/state").raise_for_status().json()["jobs"]
                         )
-                        if len(jobs) > 3 and jobs[-1]["status"] in ("done", "inspect"):
+                        if len(jobs) > count and jobs[-1]["status"] in (
+                            "done",
+                            "inspect",
+                        ):
                             break
                         time.sleep(2)
-                    assert len(jobs) == 4 and jobs[-1].get("answer") == marker, jobs[-1]
+                    assert (
+                        len(jobs) == count + 1 and jobs[-1].get("answer") == marker
+                    ), jobs[-1]
                     print("Scheduled turn used the original thread after replacement.")
             finally:
                 for sb in modal.Sandbox.list(app_id=app.app_id):
@@ -169,4 +246,21 @@ def smoke():
 
 
 if __name__ == "__main__":
-    smoke()
+    token = secrets.token_urlsafe(36)
+    fixture_app = modal.App("cf-fixture-" + uuid4().hex[:10])
+
+    @fixture_app.function(
+        image=modal.Image.debian_slim().add_local_python_source("fixture"),
+        secrets=[modal.Secret.from_dict({"FIXTURE_TOKEN": token})],
+        serialized=True,
+    )
+    @modal.web_server(18877)
+    def serve():
+        import threading
+        from fixture import HTTPServer, Reply
+
+        server = HTTPServer(("0.0.0.0", 18877), Reply)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    with fixture_app.run():
+        smoke(serve.get_web_url().rstrip("/"), token)

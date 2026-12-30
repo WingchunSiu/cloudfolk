@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from activity import Recorder
-from guest.pi_web import FETCH, SEARCH, configure, display_result
+from guest.pi_web import FETCH, SEARCH, configure
 
 
 class WebTools(unittest.TestCase):
@@ -82,27 +82,22 @@ class WebTools(unittest.TestCase):
             [("web_search", "error", "Parallel"), ("web_fetch", "done", "example.org")],
         )
 
-    def test_viewer_uses_real_sources_and_ignores_errors(self):
+    def test_function_has_only_remote_and_workspace_tools(self):
         with TemporaryDirectory() as tmp:
-            marker = Path(tmp) / "view.json"
-            body = {
-                "results": [
-                    {
-                        "title": "FAQ",
-                        "url": "https://example.org/faq?q=private#anchor",
-                        "excerpts": ["private"],
-                    },
-                    {"url": "file:///private"},
-                ]
-            }
-            event = dict(
-                toolName=FETCH,
-                result={"content": [{"type": "text", "text": json.dumps(body)}]},
-            )
-            display_result({**event, "isError": True}, marker)
-            self.assertFalse(marker.exists())
-            display_result(event, marker)
+            env = {"CF_REPLY_FD": "5"}
+            command = configure(["pi", "--append-system-prompt", ""], tmp, env)
+            enabled = set(command[command.index("--tools") + 1].split(","))
             self.assertEqual(
-                json.loads(marker.read_text())["hits"],
-                [["FAQ", "https://example.org/faq"]],
+                enabled,
+                {
+                    SEARCH,
+                    FETCH,
+                    "workspace_read",
+                    "workspace_write",
+                    "workspace_ls",
+                    "workspace_edit",
+                    "sandbox_bash",
+                    "cloudfolk",
+                },
             )
+            self.assertTrue(Path(command[command.index("-e") + 1]).is_file())

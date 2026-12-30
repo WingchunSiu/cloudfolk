@@ -12,6 +12,17 @@ from pydantic import Field, BaseModel, ConfigDict, StringConstraints
 from ledger import Conflict
 from sources import SourceError, page_url
 from watches import check
+from workspace_files import LIMIT
+
+
+class FilePath(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(max_length=1024)
+
+
+class FileSave(FilePath):
+    revision: str | None = Field(pattern="^[a-f0-9]{64}$")
+    data: str = Field(max_length=4 * ((LIMIT + 2) // 3))
 
 
 class Note(BaseModel):
@@ -99,6 +110,18 @@ def build(
             "googleAccount": status.get("account"),
             "googleRedirect": redirect,
         }
+
+    @app.post("/api/files/list", dependencies=auth)
+    def files(folder: FilePath):
+        return change("files_list", folder.model_dump())
+
+    @app.post("/api/files/read", dependencies=auth)
+    def file_read(file: FilePath):
+        return change("files_read", file.model_dump())
+
+    @app.post("/api/files/save", dependencies=auth)
+    def file_save(file: FileSave):
+        return change("files_save", file.model_dump())
 
     @app.get("/api/memory", dependencies=auth)
     def memory():

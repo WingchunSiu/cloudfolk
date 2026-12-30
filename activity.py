@@ -80,6 +80,17 @@ class Recorder:
             )
         )
 
+    def shell_output(self, output):
+        for action, hidden in reversed(self.calls.values()):
+            if (
+                action["tool"] == "bash"
+                and action["status"] == "running"
+                and not hidden
+            ):
+                action["output"] = clean(output)
+                self.push(True)
+                break
+
     def feed(self, line):
         event = json.loads(line)
         kind = event.get("type")
@@ -98,10 +109,13 @@ class Recorder:
                 )
             return
         if kind == "workspace_files":
+            previous = self.files
             self.files = {}
             budget = 540000
-            for file in event["files"][:8]:
+            for file in [*event["files"][:8], *previous.values()]:
                 path = file["path"]
+                if len(self.files) >= 8 or path in self.files:
+                    continue
                 if (
                     not re.fullmatch(
                         r"[^./\\][^/\\]{0,200}\.(?:txt|csv|md|png)", path, re.I
@@ -141,7 +155,11 @@ class Recorder:
         key = event["toolCallId"]
         if kind == "tool_execution_start":
             args = event.get("args") or {}
-            name = event.get("toolName")
+            name = (
+                (event.get("toolName") or "")
+                .removeprefix("workspace_")
+                .removeprefix("sandbox_")
+            )
             tool = (
                 name
                 if name in ("bash", "read", "write", "edit", "grep", "find", "ls")

@@ -10,6 +10,7 @@ from gateway import build
 from watches import check
 from uuid import uuid4
 from ledger import transact
+from workspace_files import operate
 
 root = Path(os.getenv("CLOUDFOLK_DEMO_DIR", ".local"))
 lock = Lock()
@@ -17,6 +18,18 @@ lock = Lock()
 
 def control(op, data):
     with lock:
+        if op.startswith("files_"):
+            home = root / "demo-home"
+            home.mkdir(parents=True, exist_ok=True)
+            return operate(
+                root,
+                op,
+                data,
+                home,
+                pause=lambda _: None,
+                reload=lambda: None,
+                commit=lambda: None,
+            )
         return transact(root, op, data)
 
 

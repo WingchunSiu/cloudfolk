@@ -1,9 +1,10 @@
-"""Run one Pi invocation on a private virtual display. Nothing listens on TCP."""
+"""Run one shell command on a private virtual display. Nothing listens on TCP."""
 
 import base64
 import io
 import json
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -13,7 +14,6 @@ import time
 from pathlib import Path
 
 from PIL import ImageGrab
-from pi_web import configure, display_result
 
 lock = threading.Lock()
 
@@ -36,7 +36,7 @@ def screen(stop):
             # The first X font load can outlast a fast tool call.
             if not marker.exists():
                 return
-            for _ in range(20):
+            for _ in range(100):
                 try:
                     if ready.stat().st_mtime_ns >= marker.stat().st_mtime_ns:
                         break
@@ -123,17 +123,9 @@ def previews(before, after):
 
 
 def main():
+    request = json.loads(sys.stdin.readline())
     with tempfile.TemporaryDirectory() as folder:
         os.environ["CF_VIEW"] = folder + "/window.json"
-        bridge = os.environ.pop("CF_PERSONAL", None)
-        args = sys.argv[1:]
-        fds = ()
-        if bridge:
-            prompt = json.loads(sys.stdin.buffer.readline()).encode()
-            reply = os.dup(0)
-            os.environ["CF_REPLY_FD"] = str(reply)
-            fds = (reply,)
-        command = configure(args, folder, os.environ)
         options = dict(
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -144,39 +136,66 @@ def main():
         stop = threading.Event()
         thread = threading.Thread(target=screen, args=(stop,), daemon=True)
         thread.start()
-        initial = seen = inventory()
+        initial = inventory()
         try:
             with subprocess.Popen(
-                command,
+                ["bash", "-c", request["command"]],
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
-                stdin=subprocess.PIPE if bridge else None,
-                pass_fds=fds,
-            ) as pi:
-                if bridge:
-                    os.close(reply)
-                    pi.stdin.write(prompt)
-                    pi.stdin.close()
-                for line in pi.stdout:
-                    emit(line)
-                    if b'"tool_execution_end"' in line:
-                        event = json.loads(line)
-                        if event.get("type") == "tool_execution_end":
-                            display_result(event, Path(os.environ["CF_VIEW"]))
-                        now = inventory()
-                        if now != seen:
-                            event = dict(
-                                type="workspace_files", files=previews(initial, now)
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            ) as proc:
+
+                def kill():
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
+                timer = threading.Timer(request["timeout"], kill)
+                timer.start()
+                try:
+                    remaining = 32000
+                    while chunk := proc.stdout.read1(4096):
+                        if remaining > 0:
+                            emit(
+                                (
+                                    json.dumps(
+                                        dict(
+                                            type="output",
+                                            text=chunk[:remaining].decode(
+                                                errors="replace"
+                                            ),
+                                        )
+                                    )
+                                    + "\n"
+                                ).encode()
                             )
-                            emit((json.dumps(event) + "\n").encode())
-                            seen = now
-                return pi.wait()
+                        remaining -= len(chunk)
+                    status = proc.wait()
+                finally:
+                    timer.cancel()
+            subprocess.run(["sync", "/home/agent"], check=True)
+            files = previews(initial, inventory())
+            if files:
+                emit(
+                    (
+                        json.dumps(dict(type="workspace_files", files=files)) + "\n"
+                    ).encode()
+                )
+            emit(
+                (
+                    json.dumps(dict(type="exit", code=status, truncated=remaining < 0))
+                    + "\n"
+                ).encode()
+            )
         finally:
             stop.set()
-            thread.join(timeout=2)
-            for child in [viewer, wm]:
+            thread.join(timeout=12)
+            for child in (viewer, wm):
                 child.terminate()
                 child.wait(timeout=3)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

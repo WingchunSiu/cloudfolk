@@ -1,5 +1,5 @@
 import { readSync, writeSync } from "node:fs";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export default function (pi: ExtensionAPI) {
@@ -34,21 +34,68 @@ export default function (pi: ExtensionAPI) {
       id: Type.Optional(Type.String({ description: "Existing watch ID to stop" })),
     }),
     async execute(_id, params) {
-      // A separate descriptor carries only replies from the supervising worker.
-      writeSync(1, JSON.stringify({ type: "cloudfolk_call", params }) + "\n");
-      const chunks: Buffer[] = [];
-      let total = 0;
-      while (total < 65536) {
-        const part = Buffer.alloc(4096);
-        const count = readSync(Number(process.env.CF_REPLY_FD), part, 0, part.length, null);
-        if (!count) throw new Error("Worker disconnected");
-        chunks.push(part.subarray(0, count));
-        total += count;
-        if (part[count - 1] === 10) break;
-      }
-      const result = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      if (result.error) throw new Error(result.error);
+      const result = call("cloudfolk", params);
       return { content: [{ type: "text", text: JSON.stringify(result) }], details: {} };
     },
   });
+
+  const path = Type.String({ description: "Relative to /home/agent/workspace" });
+  const positive = Type.Optional(Type.Integer({ minimum: 1 }));
+  function register(name: string, description: string, parameters: ReturnType<typeof Type.Object>) {
+    pi.registerTool({
+      name,
+      label: name,
+      description,
+      parameters,
+      async execute(_id, params) {
+        const result = call(name, params);
+        return { content: [{ type: "text", text: result.text }], details: {} };
+      },
+    });
+  }
+  register(
+    "workspace_ls",
+    "List a workspace folder without starting Linux.",
+    Type.Object({ path: Type.Optional(path) }),
+  );
+  register(
+    "workspace_read",
+    "Read UTF-8 text directly. Offset is a one-based line number.",
+    Type.Object({ path, offset: positive, limit: positive }),
+  );
+  register(
+    "workspace_write",
+    "Create a UTF-8 file or overwrite one read this turn. Creates missing folders.",
+    Type.Object({ path, content: Type.String() }),
+  );
+  register(
+    "workspace_edit",
+    "Replace one unique literal match in a text file.",
+    Type.Object({ path, oldText: Type.String(), newText: Type.String() }),
+  );
+  register(
+    "sandbox_bash",
+    "Run bash in the persistent Linux sandbox. Starts in ~/workspace. Use for code, grep, find and show-file. Timeout is in seconds.",
+    Type.Object({ command: Type.String(), timeout: positive }),
+  );
+}
+
+function call(tool: string, params: unknown) {
+  // A separate descriptor carries only replies from the supervising worker.
+  const request = Buffer.from(JSON.stringify({ type: "cloudfolk_call", tool, params }) + "\n");
+  let sent = 0;
+  while (sent < request.length) sent += writeSync(1, request, sent);
+  const chunks: Buffer[] = [];
+  let total = 0;
+  while (total < 65536) {
+    const part = Buffer.alloc(4096);
+    const count = readSync(Number(process.env.CF_REPLY_FD), part, 0, part.length, null);
+    if (!count) throw new Error("Worker disconnected");
+    chunks.push(part.subarray(0, count));
+    total += count;
+    if (part[count - 1] === 10) break;
+  }
+  const result = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  if (result.error) throw new Error(result.error);
+  return result;
 }
