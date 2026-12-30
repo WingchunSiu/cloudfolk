@@ -11,6 +11,21 @@
 
 A scheduled Function checks for due tasks and queued work every minute. It can pick up a missed dispatch on the next sweep. Missed daily runs coalesce into one. Routine watches run in separate Functions and can record alerts without calling the model.
 
+## When does the Sandbox wake up?
+
+A conversation can span months. The bundled Pi process runs for one turn. The Sandbox can stay warm across several turns and pause while the conversation continues.
+
+The model chooses a tool. The [harness](../cloudfolk/harness.py) decides where it runs. For example, `workspace_read("report.md")` reads the home Volume through a Function. Running `cat report.md` through `sandbox_bash` needs the Sandbox even though the user asked to read a file in both cases.
+
+| Operation | Execution |
+| --- | --- |
+| Chat or a scheduled prompt | A Function starts Pi. The tools it calls determine whether it needs a Sandbox. |
+| Workspace tools and the Files panel | A control Function accesses the home Volume. A save can pause an existing Sandbox to prevent conflicting writes. |
+| An existing email, calendar or web watch | A scheduled Function checks the source without starting Pi or the Sandbox. |
+| `sandbox_bash` | The worker reuses the current Sandbox, resumes a paused one on execution, or creates one on first use. |
+| Manual create or rebuild | The worker provisions a computer and verifies the home mount directly. |
+| A custom CLI | The whole turn runs in the Sandbox, including text replies. |
+
 ## Storage and writes
 
 | [Modal Volume](https://modal.com/docs/guide/volumes) | Contents | Mounted by |
@@ -42,17 +57,17 @@ See the [design notes in Chinese](context-and-events.md) for ideas on future bac
 
 | Component | Code | Responsibility |
 | --- | --- | --- |
-| Journal | [ledger.py](../ledger.py), [notes.py](../notes.py) | Messages, scheduled work, watches and Markdown notes on the control Volume |
-| Agent loop | [harness.py](../harness.py), [guest/personal.ts](../guest/personal.ts) | Native Pi sessions on the control Volume |
-| Shell and custom agents | [deploy.py](../deploy.py), [computer.py](../computer.py) | Synced files under `/home/agent` on the home Volume |
-| Workspace editor | [workspace_files.py](../workspace_files.py) | Direct access to the home Volume through the control Function |
-| Background checks | [watches.py](../watches.py), [sources.py](../sources.py) | Baseline and pending alerts in the journal |
+| Journal | [ledger.py](../cloudfolk/ledger.py), [notes.py](../cloudfolk/notes.py) | Messages, scheduled work, watches and Markdown notes on the control Volume |
+| Agent loop | [harness.py](../cloudfolk/harness.py), [cloudfolk/pi_tools.ts](../cloudfolk/pi_tools.ts) | Native Pi sessions on the control Volume |
+| Shell and custom agents | [deploy.py](../deploy.py), [computer.py](../cloudfolk/computer.py) | Synced files under `/home/agent` on the home Volume |
+| Workspace editor | [workspace_files.py](../cloudfolk/workspace_files.py) | Direct access to the home Volume through the control Function |
+| Background checks | [watches.py](../cloudfolk/watches.py), [sources.py](../cloudfolk/sources.py) | Baseline and pending alerts in the journal |
 
 ## Verification
 
 ```sh
 python -m unittest -v
-uvx ruff@0.15.5 check *.py guest/*.py experiments/*.py
+uvx ruff@0.15.5 check *.py cloudfolk sandbox smoke tests experiments
 pnpm check
 pnpm test
 pnpm build
@@ -61,14 +76,14 @@ pnpm build
 The following opt-in checks create temporary, billable resources in your selected Modal workspace and clean up on normal exit. The cloud test briefly exposes an authenticated web app. Check the workspace after a forced interruption.
 
 ```sh
-python smoke.py                  # persistent root and separate home across pause and replacement
-python smoke.py --ephemeral      # replacement baseline
-python smoke_state.py            # edit state while the machine stays paused
-python experiments/probe.py      # five timing trials on disposable Sandboxes
-python smoke_pi.py --fixture     # two Function invocations, real Pi and a scripted model
-python smoke_pi.py --custom      # custom CLI contract in a disposable Sandbox
-python smoke_cloud.py            # hosted API, paused Files, edit conflicts, rebuild and scheduled turn with scripted model
-python smoke_pi.py               # two live prompts using your configured model secret
+python -m smoke.sandbox             # persistent root and separate home across pause and replacement
+python -m smoke.sandbox --ephemeral # replacement baseline
+python -m smoke.state               # edit state while the machine stays paused
+python experiments/probe.py         # five timing trials on disposable Sandboxes
+python -m smoke.pi --fixture        # two Function invocations, real Pi and a scripted model
+python -m smoke.pi --custom         # custom CLI contract in a disposable Sandbox
+python -m smoke.cloud               # hosted API, paused Files, edit conflicts, rebuild and scheduled turn with scripted model
+python -m smoke.pi                  # two live prompts using your configured model secret
 ```
 
 The protocol fixture checks prior user messages for a marker and scripts file, watch and shell tool calls. The hosted test verifies no Sandbox exists before the first shell command and no wake occurs during a paused edit or recall. It cannot establish model quality or real-provider availability.

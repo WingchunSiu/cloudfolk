@@ -17,9 +17,13 @@ export CLOUDFOLK_MODEL=YOUR_MODEL_ID
 python setup_cloud.py
 ```
 
-For OpenAI, omit `CLOUDFOLK_BASE_URL` and set `CLOUDFOLK_MODEL=openai/gpt-4.1-mini`. The helper prompts for an OpenAI key. For other Pi catalog models, check the environment allowlist in [harness.py](../harness.py), pre-create a dedicated Modal Secret with the provider's key and set `CLOUDFOLK_MODEL_SECRET` to its name. See [.env.example](../.env.example) for non-sensitive settings. Export them in your shell. The helper leaves existing secrets untouched.
+For OpenAI, omit `CLOUDFOLK_BASE_URL` and set `CLOUDFOLK_MODEL=openai/gpt-4.1-mini`. The helper prompts for an OpenAI key. For other Pi catalog models, check the environment allowlist in [harness.py](../cloudfolk/harness.py), pre-create a dedicated Modal Secret with the provider's key and set `CLOUDFOLK_MODEL_SECRET` to its name. See [.env.example](../.env.example) for non-sensitive settings. Export them in your shell. The helper leaves existing secrets untouched.
 
 Sign in at the printed URL with the token from `.local/<app>-access.txt` (mode 0600). Store a private backup. The browser keeps it in session storage. To rotate, change `CLOUDFOLK_TOKEN` in the named access Secret, update your local copy, redeploy, then sign in again. Keep the same environment variables on redeploy. Never commit or put credentials in a URL.
+
+## Updating an existing deployment
+
+Keep your app name, environment and Secrets. Rebuild the UI and run `python setup_cloud.py` while the agent is idle. The bundled Pi worker imports the previous session from the home Volume on first use and saves future checkpoints on the control Volume. Back up both Volumes before upgrading. Custom CLIs continue to use their own session storage.
 
 ## Check the deployment
 
@@ -35,7 +39,7 @@ export CLOUDFOLK_MODEL_SECRET=my-agent-model
 python setup_cloud.py
 ```
 
-The [custom runner](../computer.py) invokes your CLI once per turn inside the Sandbox. This includes text-only replies. Your image has access to its model credentials.
+The [custom runner](../cloudfolk/computer.py) invokes your CLI once per turn inside the Sandbox. This includes text-only replies. Your image has access to its model credentials.
 
 | Interface | Contract |
 | --- | --- |

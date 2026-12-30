@@ -5,16 +5,16 @@ from pathlib import Path
 
 import modal
 
-from activity import live_updates
-from computer import IMAGE, AgentError, create, run_custom
-import harness
-from gateway import build
-from sources import fetch, SourceError
-from google_link import open_grant
-from personal import PersonalTools
-from watches import check
-from ledger import TURN_TIMEOUT, transact
-from workspace_files import operate, session
+from cloudfolk import harness
+from cloudfolk.activity import live_updates
+from cloudfolk.computer import IMAGE, SANDBOX, AgentError, create, run_custom
+from cloudfolk.gateway import build
+from cloudfolk.google_link import open_grant
+from cloudfolk.ledger import TURN_TIMEOUT, transact
+from cloudfolk.personal import PersonalTools
+from cloudfolk.sources import SourceError, fetch
+from cloudfolk.watches import check
+from cloudfolk.workspace_files import operate, session
 
 NAME = os.environ.get("CLOUDFOLK_APP", "cloudfolk")
 MODEL = os.environ.get("CLOUDFOLK_MODEL", "openai/gpt-4.1-mini")
@@ -54,20 +54,12 @@ def runtime(base):
             "cryptography==46.0.7",
         )
         .env(settings)
-        .add_local_dir(Path(__file__).parent / "guest", "/root/guest")
-        .add_local_python_source(
-            "ledger",
-            "workspace_files",
-            "gateway",
-            "computer",
-            "activity",
-            "watches",
-            "notes",
-            "sources",
-            "google_link",
-            "personal",
-            "harness",
+        .add_local_python_source("cloudfolk")
+        .add_local_file(
+            Path(__file__).parent / "cloudfolk/pi_tools.ts",
+            "/root/cloudfolk/pi_tools.ts",
         )
+        .add_local_dir(SANDBOX, "/root/sandbox", ignore=["**/__pycache__/**"])
     )
 
 
@@ -277,7 +269,7 @@ def sweep():
 
 
 @app.function(
-    image=code.add_local_dir("dist", "/web"),
+    image=code.add_local_dir("web/dist", "/web"),
     secrets=[modal.Secret.from_name(NAME + "-access")],
 )
 @modal.concurrent(max_inputs=20)
